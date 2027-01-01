@@ -6,6 +6,7 @@
  * Run after `bun run build`: bun scripts/verify-package.ts
  */
 import { execFileSync } from "node:child_process"
+import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { BUNDLED_AGENTS } from "../src/agents"
@@ -41,7 +42,19 @@ for (const path of required) if (!files.has(path)) errors.push(`missing from tar
 const forbidden = [/^src\//, /^scripts\//, /\.test\.(js|ts|d\.ts)$/, /test-harness/, /fixtures\//, /^node_modules\//, /^bun\.lock$/]
 for (const path of files) if (forbidden.some((re) => re.test(path))) errors.push(`should not ship: ${path}`)
 
-const mod = (await import(pathToFileURL(join(root, "dist/index.js")).href)).default
+// The SDKs are dev dependencies: the host provides the 1.x SDK, and the one v2
+// helper the entry uses (Plugin.define) is bundled. A runtime import of either
+// would fail to resolve in an installed package.
+const entry = readFileSync(join(root, "dist/index.js"), "utf8")
+const sdkImport = /^\s*(?:import|export)\b[^;]*?from\s*["'](@opencode-ai\/plugin|@opencode\/[^"']+)["']/m.exec(entry)
+if (sdkImport) errors.push(`dist/index.js imports ${sdkImport[1]} at runtime`)
+
+let mod: any
+try {
+  mod = (await import(pathToFileURL(join(root, "dist/index.js")).href)).default
+} catch (e) {
+  errors.push(`dist/index.js does not load: ${e}`)
+}
 if (mod?.id !== "auto-question") errors.push(`dist default export id is ${JSON.stringify(mod?.id)}`)
 if (typeof mod?.server !== "function") errors.push("dist default export has no server() for opencode 1.x")
 if (typeof mod?.setup !== "function") errors.push("dist default export has no setup() for opencode v2")

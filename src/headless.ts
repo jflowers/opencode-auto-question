@@ -434,7 +434,7 @@ export function contractMetadata(record: ResultRecord): Record<string, unknown> 
 }
 
 /** True when `agent` is one of the plugin's own subagents, which must never ask. */
-function isInternalAgent(agent: string | undefined, config: Config): boolean {
+export function isInternalAgent(agent: string | undefined, config: Config): boolean {
   if (!agent) return false
   const a = agent.toLowerCase()
   return a === config.contextGathering.agent.toLowerCase() || a === config.agentDecision.agent.toLowerCase()

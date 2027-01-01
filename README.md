@@ -58,7 +58,14 @@ Every failure mode (API errors, timeouts, unparsable responses, config problems)
 
 ## Install
 
-Requires opencode 1.x (tested with 1.19). opencode v2 is not supported yet: the plugin loads there but stays inactive and says so in the log. opencode 1.19 also runs a v2 plugin runtime that loads the same package; there the 1.x entry does the work and the v2 entry stays quiet.
+Supported OpenCode versions, from one package:
+
+| OpenCode | Entry | What works |
+| --- | --- | --- |
+| 1.x, **1.18.29 and newer** (tested with 1.19) | `server` (V1 plugin API) | Everything in this README. |
+| v2, **2.7.0** (CI runs the packed package in the pinned 2.7.0 binary) | `setup` (v2 plugin API) | [Headless mode](#on-opencode-v2) only. |
+
+Older 1.x releases can't load the package: object entrypoints with `server()` arrived in 1.18.29. On v2 without headless mode the plugin registers its agents, logs that it is inactive and leaves questions to a human, because v2 turned the question events the 1.x path answers into forms. opencode 1.19 may call the v2 entry as well; once the 1.x entry has run, the v2 entry does nothing.
 
 ### From npm
 
@@ -74,6 +81,8 @@ For a fleet, pin an exact version in the shared `~/.config/opencode/opencode.jso
 ```jsonc
 "plugin": ["opencode-auto-question@0.1.2"]
 ```
+
+OpenCode v2 reads `"plugins"` instead: `"plugins": ["opencode-auto-question@<version>"]`.
 
 ### From source
 
@@ -280,7 +289,17 @@ With headless on:
 - **Human gates mark the whole form.** If any question carries `HUMAN_GATE:`, or the agent is human-gated, every question gets `HUMAN_GATE_UNANSWERED: <reason>`. Nothing on that form is answered, since the other answers may depend on the gated decision.
 - **`onDefer` and `sessionSummary` don't apply.** The tool output already appears in the session.
 - **Results:** each call writes a record with `source: "headless"` and `action: "returned"`. Its `outcome` is `answered`, `partial`, `deferred`, `timeout` or `gated`, and a `questions` array holds each question's outcome, answer, reply, confidence, threshold, pass and reason. `resultTrailer` works as it does for `question`.
-- **Not with plain `opencode run`.** Unless it runs with `--interactive` (`-i`), `opencode run` denies the `question` tool for its session. That deny also covers the plugin's tool, so agents there can't ask at all. Headless mode works in TUI sessions and in sessions driven through `opencode serve` or the SDK.
+- **Not with plain `opencode run` on 1.x.** Unless it runs with `--interactive` (`-i`), `opencode run` denies the `question` tool for its session. That deny also covers the plugin's tool, so agents there can't ask at all. Headless mode works in TUI sessions and in sessions driven through `opencode serve` or the SDK.
+
+#### On opencode v2
+
+Headless mode is how the plugin works on v2, and it behaves as above, with these differences:
+- **The tool** replaces the built-in `question` tool through `ctx.tool.transform`. v2 checks a call's arguments against the tool's schema before the tool runs, so the v2 schema admits the [forgiving shapes](#forgiving-arguments) as well as the intended one.
+- **Permissions.** v2 has no config hook, so a permission hook lets every agent ask whose rules allow or ask for `question`, human-gated agents included, and denies the plugin's own subagents. v2 doesn't consult plugins about an explicitly denied action, so a `question` deny stays denied; that includes v2's built-in `general` subagent, whose default rules deny it.
+- **Agents.** The bundled agents are registered through `ctx.agent.transform`. An agent you define keeps its settings; the bundled description and prompt fill in only if it has none, and a bundled permission rule is added only for an action it has no rule for.
+- **Subagents.** Context gathering and the guidance decision agent run in child sessions of the asking session (`ctx.session`), with `question` denied, and are removed afterwards.
+- **`opencode run` works.** v2's `run` doesn't deny the plugin's tool, so headless mode answers there too.
+- **`second_opinion`** is not available on v2 yet; with `secondOpinion.enabled` the plugin logs that and registers no tool.
 
 #### When a human is needed
 
@@ -302,7 +321,7 @@ The file is read at question time. If it is missing or empty, the default instru
 
 These are stable, for tools that judge a finished session:
 - **The markers.** An answer that starts with `HUMAN_GATE_UNANSWERED:` or `NO_SECOND_OPINION:` is a marker, not an answer.
-- **The `autoQuestion` block** in the `question` tool part's metadata, for example `{ "v": 1, "outcome": "partial", "answered": 1, "total": 2, "humanGate": false, "humanNeeded": true }`. `outcome` is `answered`, `partial`, `deferred`, `timeout` or `gated`. `humanGate` is true when a human gate was hit; `humanNeeded` is true when the agent was told to escalate. The shape changes only with a new `v`.
+- **The `autoQuestion` block** in the `question` tool part's metadata (on v2, an exported session has it at `messages[].content[]`, the tool entry named `question`, under `state.metadata.autoQuestion`), for example `{ "v": 1, "outcome": "partial", "answered": 1, "total": 2, "humanGate": false, "humanNeeded": true }`. `outcome` is `answered`, `partial`, `deferred`, `timeout` or `gated`. `humanGate` is true when a human gate was hit; `humanNeeded` is true when the agent was told to escalate. The shape changes only with a new `v`.
 
 The full record in `metadata.result` is not part of the contract.
 
@@ -415,7 +434,7 @@ The [result](#results) names the model that decided.
 
 ## Notes
 
-- Built for the opencode **1.19.x V1 plugin API**. It listens for `question.asked` (live on 1.19.0) and `question.v2.asked` (same payload shape) and replies over the server's question endpoints, so no tool interception is needed.
+- On opencode **1.x** the plugin uses the V1 plugin API (built against 1.19.x). On **v2** it uses the v2 plugin API (`@opencode/plugin` 2.7.0) for headless mode only; its decision code is shared with 1.x, and reaches v2's sessions through a small adapter (`src/v2-client.ts`). On 1.x it listens for `question.asked` (live on 1.19.0) and `question.v2.asked` (same payload shape) and replies over the server's question endpoints, so no tool interception is needed.
 - **Jev carriers**: explicit config values always win; otherwise the plugin auto-discovers — `OPENCODE_API_KEY` (from `opencode /connect`) routes to OpenCode Zen with `jev-1.13` (~$0.000013/call; `jev-1.13-free` works only after allowing free endpoints in the workspace Privacy settings); `OPENROUTER_API_KEY` routes to the OpenRouter Decisions API with `typesafe/jev-1.14`. Zen serves bare model IDs; OpenRouter needs the prefixed slug (`jev-latest` is not valid on Zen — pin a version). Guard rail: an OpenRouter key (`sk-or-...`) placed in `OPENCODE_API_KEY` is detected and routed to OpenRouter (with a warning in the log) instead of failing at Zen with 401.
 - **Noul semantics**: Jev multi-select (`noul`) answers are probabilities in `[0,1]`, not booleans. An option is selected when `noul > 0.5` (exactly 0.5 is maximal uncertainty and selects nothing); question confidence is the weakest option certainty (`min over options of max(p, 1-p)`), so a borderline option triggers context gathering.
 - Session-agent detection uses user-message events plus a session-messages fallback (the v1.19 session type has no agent field).
@@ -431,4 +450,9 @@ The [result](#results) names the model that decided.
 bun install
 bun run typecheck   # tsc --noEmit
 bun test            # unit tests (no network)
+
+# End to end on opencode v2: packs the package, installs it, and runs real
+# sessions in the pinned v2 binary against a scripted local model.
+npm ci --prefix scripts/v2-e2e   # the pinned @opencode/cli (scripts/v2-e2e/package.json)
+bun run test:v2
 ```
