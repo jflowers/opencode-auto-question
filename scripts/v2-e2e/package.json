@@ -1,0 +1,8 @@
+{
+  "name": "opencode-auto-question-v2-e2e",
+  "private": true,
+  "description": "The pinned OpenCode v2 binary the v2 end-to-end check runs against (scripts/v2-e2e/run.ts). Bump it on purpose, and name the version in the PR.",
+  "dependencies": {
+    "@opencode/cli": "2.7.0"
+  }
+}

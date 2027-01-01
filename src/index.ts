@@ -1,18 +1,19 @@
 import type { Plugin, PluginModule } from "@opencode-ai/plugin"
+// The module the package root re-exports as `Plugin`. Importing it directly
+// keeps the rest of the v2 SDK (effect, schemas) out of the bundle.
+import * as PluginV2 from "@opencode/plugin/promise/plugin"
 import { loadBundledAgents, registerAgents, type AgentDefinition } from "./agents"
-import { existsSync } from "node:fs"
-import { configSources, HEADLESS_ENV, headlessFromEnv, loadConfig } from "./config"
 import { allowQuestionHeadless, headlessQuestionTool, QUESTION_TOOL } from "./headless"
 import { AgentTracker } from "./detect"
 import { handleQuestionAsked, markSettled, type HandlerDeps } from "./orchestrator"
-import { resolveJevCarrier } from "./engines/jev"
 import {
   allowSecondOpinionForProfiles,
   defaultDenySecondOpinion,
   SECOND_OPINION_TOOL,
   secondOpinionTool,
 } from "./second-opinion"
-import { log, setVerbose } from "./log"
+import { log } from "./log"
+import { loadPluginConfig } from "./startup"
 import type { QuestionRequest } from "./types"
 import { markServerLoaded, setup } from "./v2"
 
@@ -71,35 +72,8 @@ function onEvent(deps: HandlerDeps, inflight: Set<string>, event: EventPayload):
 
 const plugin: Plugin = async (input) => {
   markServerLoaded()
-  let config
-  try {
-    const sources = configSources()
-    config = loadConfig(sources, (message) => log("error", "config problem — repaired", { message }))
-    log("info", "config files", {
-      loaded: sources.filter((s) => existsSync(s.path)).map((s) => s.path),
-      missing: sources.filter((s) => !existsSync(s.path)).map((s) => s.path),
-    })
-  } catch (e) {
-    log("error", "config load failed — plugin inert", { error: String(e) })
-    return {}
-  }
-  if (!config.enabled) {
-    log("info", "auto-question disabled via config")
-    return {}
-  }
-
-  setVerbose(config.verbose)
-  const jevCarrier = resolveJevCarrier(config)
-  if (jevCarrier?.note) log("warn", "jev carrier note", { note: jevCarrier.note })
-  log("info", "auto-question plugin loaded", {
-    agents: config.agents,
-    engine: config.engine,
-    jev: jevCarrier ? `${jevCarrier.carrier} (${jevCarrier.model})` : "unavailable",
-    confidenceThreshold: config.confidenceThreshold,
-    fallbackThreshold: config.fallbackThreshold,
-    profiles: Object.keys(config.profiles),
-    headless: config.headless ? `on (${headlessFromEnv() === undefined ? "config" : HEADLESS_ENV})` : "off",
-  })
+  const config = loadPluginConfig("v1")
+  if (!config) return {}
 
   const deps: HandlerDeps = {
     input,
@@ -191,10 +165,16 @@ const plugin: Plugin = async (input) => {
   }
 }
 
+/** The plugin's id, shared by both entries (v2 scopes plugin storage by it). */
+const PLUGIN_ID = "auto-question"
+
 /**
- * One package for both plugin APIs, following opencode-dcp: 1.x hosts call
- * `server`, v2 hosts call `setup`, and opencode 1.19+ calls both.
+ * One package for both plugin APIs (issue #54): opencode 1.x (1.18.29 and
+ * newer) calls `server`, v2 calls `setup`. The two entries share the decision
+ * code; each wires it to its host. opencode 1.19 may call both, so `setup`
+ * stays inert once `server` has run (src/v2.ts).
  */
-export default { id: "auto-question", server: plugin, setup: (ctx: unknown) => setup(ctx) } satisfies PluginModule & {
-  setup: (ctx: unknown) => Promise<void>
-}
+export default {
+  ...PluginV2.define({ id: PLUGIN_ID, setup }),
+  server: plugin,
+} satisfies PluginModule & PluginV2.Plugin

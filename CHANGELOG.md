@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- OpenCode v2 support (#54). One package serves both plugin APIs: the
+  default export is `{ ...Plugin.define({ id, setup }), server }`, so
+  opencode 1.x (1.18.29 and newer) calls `server` and v2 calls `setup`.
+  On v2 the plugin works in headless mode: it replaces the `question`
+  tool, answers inside the call with the same passes as on 1.x (context
+  gathering and the guidance agent run in v2 child sessions), and keeps
+  the `autoQuestion` metadata contract (v1) in the tool part. It also
+  registers the bundled agents there. Without headless mode it stays
+  inactive on v2 and says so; `second_opinion` is 1.x only for now.
+- CI loads the packed package in a pinned OpenCode v2 binary (2.7.0) and
+  runs real sessions against a scripted model (`bun run test:v2`). The
+  release runs the same check.
+
+### Changed
+- `@opencode/plugin` 2.7.0 is a dev dependency beside `@opencode-ai/plugin`.
+  Its `Plugin.define` is bundled into `dist/`, so the package still has no
+  runtime dependencies; `verify:package` now fails if `dist/index.js`
+  imports either SDK at runtime.
+
 ## [0.4.3] - 2026-11-24
 
 ### Changed

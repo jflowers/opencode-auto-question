@@ -35,7 +35,7 @@ jobs:
     uses: jflowers/ship/.github/workflows/npm-release.yml@597a30fc38b5ed107fb7e51997a6911ff6266700 # v0.14.2
     with:
       tag: ${{ inputs.tag }}
-      ci_checks: '["typecheck and test"]'
+      ci_checks: '["typecheck and test", "opencode v2 end to end"]'
       node_version: "22"
       bun_version: 1.4.4
       # Also builds dist/ through the prepare script; scripts don't run at
@@ -45,6 +45,8 @@ jobs:
         bun run typecheck
         bun test
         bun run verify:package
+        npm ci --prefix scripts/v2-e2e --no-audit --no-fund
+        bun run test:v2
     permissions:
       contents: write
       checks: read

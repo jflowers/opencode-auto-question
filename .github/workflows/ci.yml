@@ -39,3 +39,27 @@ jobs:
       # The install step's prepare script already built dist/.
       - name: Verify package
         run: bun run verify:package
+
+  # Loads the packed package in the pinned OpenCode v2 binary
+  # (scripts/v2-e2e/package.json, installed from its lockfile) and runs real
+  # sessions against a scripted model: headless questions answered inside the
+  # tool call, with the autoQuestion metadata in the exported session.
+  v2:
+    name: opencode v2 end to end
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Install the pinned opencode v2
+        run: npm ci --prefix scripts/v2-e2e --no-audit --no-fund
+
+      - name: End to end on opencode v2
+        run: bun run test:v2

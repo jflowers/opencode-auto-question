@@ -5,10 +5,15 @@ Jev (OpenRouter Decisions API) or LLM JSON-contract decision engines, two-pass
 confidence gate with subagent context gathering, human fallback.
 
 - Plugin entry: `src/index.ts`, built to `dist/index.js` (what opencode
-  loads). Default export `{ id, server, setup }`: `server` is the V1 plugin
-  API (opencode 1.19.x); `setup` is the v2 entry (`src/v2.ts`), a stub until
-  v2 supports answering forms. opencode 1.19 calls both, so the stub warns
-  only if no 1.x `server` call shows up within a grace period.
+  loads). Default export `{ ...Plugin.define({ id, setup }), server }`:
+  `server` is the V1 plugin API (opencode 1.18.29+, built against 1.19.x);
+  `setup` is the v2 entry (`src/v2.ts`, `@opencode/plugin` 2.7.0). On v2
+  the plugin runs headless mode only: `ctx.tool.transform` replaces
+  `question`, a permission hook allows it, `ctx.agent.transform` registers
+  the bundled agents. The shared decision code reaches v2 sessions through
+  `src/v2-client.ts`, a v1-shaped client over `ctx.session` covering only
+  the calls headless mode makes. opencode 1.19 may call both entries;
+  `setup` stays inert once `server` has run.
 - `second_opinion` tool (`src/second-opinion.ts`), registered through the
   `tool` hook when `secondOpinion.enabled`. Its args are plain JSON Schema,
   not Zod: opencode 1.19 passes non-Zod plugin args through as-is (all
@@ -59,8 +64,13 @@ confidence gate with subagent context gathering, human fallback.
   Releasing through ship is deliberate; fix the pipeline there and bump the
   pin, rather than moving it back into this repo. Keep the `checks` in `publish.yml` in step with `ci.yml`.
 
-Verify changes with `bun run typecheck && bun test && bun run build && bun run verify:package`
-(CI runs all of them on every pull request: `.github/workflows/ci.yml`).
+Verify changes with `bun run typecheck && bun test && bun run build && bun run verify:package`,
+plus `npm ci --prefix scripts/v2-e2e && bun run test:v2` for the v2 end-to-end
+check (the packed package in the pinned v2 binary, `scripts/v2-e2e/package.json`;
+bump that pin on purpose and name it in the PR). CI runs all of them on every
+pull request: `.github/workflows/ci.yml`.
 After changing `src/`, rebuild: a checkout used as a local plugin path loads `dist/`. End-to-end orchestrator tests use
 the fake client and stubbed engine in `src/test-harness.ts`. Runtime imports are
-type-only (`import type`); the host provides the plugin SDK.
+type-only (`import type`); the host provides the 1.x plugin SDK. The one
+exception is `Plugin.define`, imported from `@opencode/plugin/promise/plugin`
+(not the package root, which would bundle `effect`) and bundled into `dist/`.

@@ -53,10 +53,12 @@
     "verify:package": "bun scripts/verify-package.ts",
     "prepublishOnly": "bun run build && bun run verify:package",
     "test": "bun test",
+    "test:v2": "bun scripts/v2-e2e/run.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "@opencode-ai/plugin": "1.19.6",
+    "@opencode/plugin": "2.7.0",
     "@types/bun": "^1.4.3",
     "typescript": "^7.0.2"
   }
